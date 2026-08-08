@@ -4,7 +4,7 @@ A production-oriented Python project template for backend workloads —
 batch jobs, collectors, scheduled tasks, HTTP services, and queue consumers —
 **all from the same task code**, switching only configuration.
 
-[![CI](https://github.com/USERNAME/REPO/actions/workflows/ci.yml/badge.svg)](https://github.com/USERNAME/REPO/actions/workflows/ci.yml)
+[![CI](https://github.com/skysilver1223/python_project_base/actions/workflows/ci.yml/badge.svg)](https://github.com/skysilver1223/python_project_base/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 
