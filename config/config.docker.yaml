@@ -1,0 +1,35 @@
+# ===========================================
+# 컨테이너 환경 설정 (APP_ENV=docker 일 때 병합)
+# ===========================================
+# 여기에는 **컨테이너에서만 달라지는 것**만 둡니다.
+# 나머지는 config.yaml 을 그대로 씁니다.
+
+# 상태를 볼륨(/data)에 둡니다.
+# 컨테이너 안(/project)에 두면 컨테이너를 지울 때 체크포인트·실패원장·쿼터가
+# 함께 사라져, 재시작마다 처음부터 다시 처리합니다.
+paths:
+  logs: /data/logs
+  health: /data/pid
+  state: /data/state
+
+logging:
+  # 컨테이너는 stdout 을 로그 드라이버가 수집합니다.
+  # 파일로도 남기려면 볼륨이 필요하고, 로테이션을 직접 관리해야 합니다.
+  console: true
+  file: false
+
+runtime:
+  # 컨테이너 stop timeout 보다 **작아야** 합니다.
+  # compose 의 stop_grace_period: 40s 를 전제로 잡은 값입니다.
+  # 이 값이 더 크면 graceful shutdown 도중 SIGKILL 되어 상태가 파손됩니다.
+  shutdown_grace_sec: 25
+
+  # 컨테이너는 오케스트레이터가 재시작을 관리합니다.
+  # 안에서 무한 재시작하면 healthcheck 가 이상을 감지하지 못하고,
+  # 밖에서는 "살아 있는데 일을 안 하는" 컨테이너로 보입니다.
+  # 몇 번 시도한 뒤 컨테이너째 죽어 재시작되게 두는 편이 낫습니다.
+  max_restart_count: 3
+
+  # fork 시 부모 스레드 상태를 물려받지 않게 고정합니다.
+  # (Python 3.14 부터 리눅스 기본값이 forkserver 로 바뀝니다)
+  # start_method: fork

@@ -1,0 +1,23 @@
+#!/bin/sh
+# pre-commit hook to update repomix output before committing
+
+echo "📦 Running repomix..."
+REPOMIX_CMD="$HOME/.npm-global/bin/repomix"
+
+if [ ! -x "$REPOMIX_CMD" ]; then
+    if command -v repomix >/dev/null 2>&1; then
+        REPOMIX_CMD="repomix"
+    fi
+fi
+
+if [ -x "$REPOMIX_CMD" ]; then
+    "$REPOMIX_CMD" --quiet
+    
+    # If repomix-output.md is tracked by git, stage it automatically
+    if git ls-files --error-unmatch repomix-output.md > /dev/null 2>&1; then
+        git add repomix-output.md
+    fi
+    echo "✅ repomix update complete."
+else
+    echo "⚠️  repomix not found. Skipping AI context update."
+fi

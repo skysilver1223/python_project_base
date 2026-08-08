@@ -1,0 +1,61 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+dist/
+build/
+*.egg
+.pytest_cache/
+
+# 가상환경
+venv/
+.venv/
+env/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# 로그 — 로그 파일은 제외하되, .gitkeep은 유지
+logs/*
+!logs/.gitkeep
+
+# PID — pid 파일은 제외하되, .gitkeep은 유지
+pid/*
+!pid/.gitkeep
+
+# ctags
+tags
+
+# OS
+.DS_Store
+Thumbs.db
+
+# 환경변수
+.env
+.env.local
+
+# 빌드
+build_package/
+build_package.tar.gz
+main.spec
+
+# Health Check
+*_health.json
+
+# 상태 파일 (체크포인트, 원장, 쿼터, 메트릭)
+state/
+
+# repomix
+.repomixignore
+repomix-output.md
+repomix-output.xml
+repomix.config.json
+
+#graphify
+graphify-out/

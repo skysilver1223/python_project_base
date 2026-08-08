@@ -1,0 +1,55 @@
+# 자동 생성됨 — python -m src.cli dockerignore
+# src/core/export.py 의 패턴에서 만들어집니다. 직접 고치지 마세요.
+# 시크릿 — 이미지에 절대 굽지 않습니다
+*.key
+*.p12
+*.pem
+*.pfx
+.env
+.env.*
+.netrc
+.pgpass
+api_keys.json
+credentials.json
+secrets
+service_account*.json
+
+# 런타임 상태 (설정의 paths.* 에서 해석)
+logs
+pid
+state
+
+# 캐시·빌드 산출물
+*.egg-info
+*.py[cod]
+*.spec
+.coverage
+.mypy_cache
+.pytest_cache
+.ruff_cache
+__pycache__
+build
+core.[0-9]*
+dist
+htmlcov
+nohup*.log
+tmp
+
+# 분석 산출물
+graphify-out
+repomix-output.*
+
+# 가상환경 (경로가 박혀 있어 컨테이너에서 못 씁니다)
+.venv
+ENV
+env
+node_modules
+venv
+
+# 버전 관리·IDE
+.git
+.github
+.gitignore
+.idea
+.vscode
+*.swp

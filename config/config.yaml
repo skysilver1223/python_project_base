@@ -1,0 +1,193 @@
+# ===========================================
+# 프로젝트 기본 설정
+# ===========================================
+# 값 안에서 환경변수를 참조할 수 있습니다:
+#   host: "${ES_HOST}"              없으면 빈 문자열 + 경고
+#   port: "${ES_PORT:-9200}"        기본값 지정
+#   password: "secret://DB_PASSWORD"  src/utils/secrets.py 로 해석
+#
+# 설정을 바꾼 뒤에는 기동 전에 검증하세요:
+#   python -m src.cli validate-config
+# ===========================================
+
+project:
+  name: base_project
+  version: "1.0.0"
+  description: "Python Base Project"
+
+# ===========================================
+# 경로
+# ===========================================
+# health/state 를 /tmp 가 아니라 프로젝트 안에 둡니다.
+# /tmp 는 tmpfiles.d 가 청소하고, 컨테이너 재시작 시 사라지며,
+# 같은 호스트의 다른 프로젝트 파일과 섞입니다.
+paths:
+  logs: ./logs
+  health: ./pid
+  state: ./state
+
+# ===========================================
+# 로깅
+# ===========================================
+logging:
+  level: "INFO"       # DEBUG, INFO, WARNING, ERROR, CRITICAL
+  console: true       # 콘솔 출력
+  file: true          # 파일 출력
+  filename: run.log
+  rotation: time      # time(시각 기준) | size(크기 기준)
+  when: midnight      # rotation: time 일 때 — midnight, H, D …
+  max_size: 10MB      # rotation: size 일 때
+  retention: 20       # 보관할 백업 파일 수
+  queue_size: 10000   # 로그 큐 상한. 가득 차면 드롭하고 경고합니다.
+
+# ===========================================
+# 실행 방식
+# ===========================================
+runtime:
+  # daemon   — 상주 워커 + 슈퍼바이저 (장기 실행)
+  # oneshot  — 1회 실행 후 종료 코드 반환 (cron 배치, ETL)
+  # schedule — 프로세스 내부 스케줄러 (주기 실행)
+  mode: daemon
+
+  shutdown_grace_sec: 20      # 종료 시 워커가 정리할 유예 시간
+  check_interval_sec: 5       # 슈퍼바이저 점검 주기
+
+  # 재시작 정책 (daemon)
+  # always     — 종료 코드와 무관하게 재시작 (상주 워커의 기본값)
+  # on-failure — 0이 아닌 코드로 끝났을 때만 재시작.
+  #              한 번 돌고 끝나는 태스크를 daemon 으로 띄웠을 때
+  #              무한 재시작 루프에 빠지는 것을 막습니다.
+  restart_policy: always
+  max_restart_count: 10       # 연속 실패 허용 횟수
+  restart_delay_sec: 3        # 첫 재시작 대기. 이후 지수 증가 + 지터
+  max_restart_delay_sec: 300  # 백오프 상한
+  healthy_uptime_sec: 300     # 이 시간 이상 정상 가동하면 실패 카운터 리셋
+
+  # heartbeat 가 이 시간(초) 넘게 없으면 응답 없음으로 보고 재시작합니다.
+  # 0 이면 판정하지 않습니다. 태스크가 self.health.beat() 을 호출할 때만
+  # 동작하므로, 켜도 기존 태스크에는 영향이 없습니다.
+  stale_after_sec: 0
+
+  shared_data: true           # 프로세스 간 공유 저장소 사용 여부
+
+  # 멀티프로세싱 start method 고정 (fork | spawn | forkserver)
+  # 지정하지 않으면 플랫폼 기본값을 씁니다. Python 3.14 부터 리눅스 기본값이
+  # fork → forkserver 로 바뀌므로, 동작을 고정하려면 명시하세요.
+  # start_method: fork
+
+  # 코어를 수정하지 않고 기능을 확장하는 모듈 목록
+  # (src/core/registry.py 의 확장 지점에 등록하는 코드)
+  extensions: []
+
+# ===========================================
+# 대용량 작업 분산 (옵션 기능)
+# ===========================================
+# ★ 기본 비활성입니다. enabled: false 이면 실행 경로·성능·산출물이
+#   켜지 않았을 때와 완전히 동일하며, src/parallel 은 import 되지도 않습니다.
+#   추가 의존성도 없습니다 (multiprocessing + sqlite3 만 사용).
+#
+# 켜기 전에 반드시 확인하세요:
+#   - 상태 저장은 src.runtime.state (SQLite). JSON 파일은 갱신이 유실됩니다.
+#   - 외부 부하 상한은 ProcessConcurrencyLimiter (threading.Semaphore 는 무효).
+#   - 결과 파일을 통째로 덮어쓰지 마세요 (output.mode: shard_append).
+#
+# python -m src.cli validate-config 가 모순 조합을 기동 전에 거부합니다.
+parallel:
+  enabled: false
+
+  # none  — 분배하지 않음
+  # shard — 안정 해시로 N등분. 조정 비용 0, 스트래글러 보정 불가.
+  # queue — SQLite lease 큐. 동적 분배 + 크래시 안전.
+  strategy: queue
+
+  # cpu   — 프로세스로 나눔. nproc 과 RAM 이 상한
+  # io    — 네트워크 대기가 병목. 커넥션 풀이 상한
+  # quota — 외부 쿼터가 상한. ★병렬화해도 처리량이 늘지 않습니다
+  shape: cpu
+
+  workers: auto             # auto | 정수
+  max_workers: 8
+  per_worker_mem_gb: 1.5    # CPU/브라우저 워크로드의 실질 상한
+
+  queue:
+    path: ./state/work.db
+    lease_sec: 900          # 항목 하나의 최대 처리 시간보다 넉넉히
+    max_attempts: 3
+    batch_claim: 1
+
+  # 워커별로 격리할 자원 (tmpdir/output/state/port/display/profile/lock)
+  # 격리하지 않으면 워커들이 같은 전역 자원을 뺏어 데이터가 오염됩니다.
+  isolate: [tmpdir, output, state]
+
+  adaptive:
+    enabled: false          # 에러율 기반 동시성 자동 조절 (AIMD)
+    window_sec: 60
+    error_rate_threshold: 0.2
+
+  output:
+    mode: shard_append      # shard_append | single (single 은 워커 1개일 때만)
+    reduce: true
+    dedupe_key: null        # 리스 회수로 중복 처리된 항목 제거용 키
+
+# ===========================================
+# 자동 구동될 태스크 목록 (Dynamic Task Loading)
+# ===========================================
+# main.py 를 수정할 필요 없이 여기에 추가하면 자동으로 로드됩니다.
+active_tasks:
+  - name: sample_task              # 워커 이름 (고유)
+    module: src.tasks.sample_task  # 모듈 경로
+    class: SampleTask              # 클래스 이름
+    enabled: true                  # true 일 때만 로드
+    # mode: oneshot                # 태스크별 실행 모드 (선택)
+    # schedule: "0 7 * * *"        # mode: schedule 일 때 — 분 시 일 월 요일
+    # every: 300                   # 또는 초 단위 주기
+    # replicas: 4                  # 동일 태스크를 N개 워커로 (선택)
+    # timeout_sec: 3600            # 최대 실행 시간 (초과 시 중단)
+    options:                       # 이 태스크 전용 설정 → self.option("...")
+      interval: 10
+      # iterations: 0 = 무한 반복 (daemon 용 기본값).
+      # `cli once` 로 1회 실행하려면 종료 조건을 주세요:
+      #   python -m src.cli once --task sample_task \
+      #     --set active_tasks.0.options.iterations=3
+      iterations: 0
+
+  # BatchTask 시연 (기본 비활성). 항목 리스트를 처리하는 배치의 표준형으로,
+  # 재개·실패원장·재시도·동시처리·실행요약이 프레임워크에서 제공됩니다.
+  #   python -m src.cli once --task sample_batch
+  - name: sample_batch
+    module: src.tasks.sample_batch_task
+    class: SampleBatchTask
+    enabled: false
+    mode: oneshot
+    options:
+      count: 20
+      concurrency: 1        # 2 이상이면 스레드 풀로 동시 처리
+      retry_attempts: 2
+      work_delay: 0.01
+
+  # ConsumerTask 시연 (기본 비활성). 큐에서 메시지를 받아 처리하며
+  # ack/nack·재시도 상한·DLQ 격리가 프레임워크에서 제공됩니다.
+  #   python -m src.cli run --mode consumer --task sample_consumer
+  - name: sample_consumer
+    module: src.tasks.sample_consumer_task
+    class: SampleConsumerTask
+    enabled: false
+    mode: consumer
+    options:
+      source: ./state/events.db     # 내장 SQLite 큐 (추가 인프라 불필요)
+      dlq: ./state/events.dlq.db    # 회복 불가 메시지 격리
+      prefetch: 1
+      max_attempts: 3
+      idle_sleep: 1.0
+      # max_messages: 100           # 이만큼 처리하면 종료 (cron 용)
+      # max_runtime_sec: 300        # 이 시간이 지나면 종료 (cron 용)
+
+# ===========================================
+# DB 설정 (필요 시 활성화)
+# ===========================================
+# db:
+#   host: "${DB_HOST:-localhost}"
+#   port: 5432
+#   database: mydb
+#   user: "${DB_USER}"
+#   password: "secret://DB_PASSWORD"

@@ -1,0 +1,133 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "base-project-python"
+version = "2.0.0"
+description = "여러 백엔드 프로젝트의 공통 기반이 되는 파이썬 템플릿"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Soonki-Eun" }]
+keywords = ["framework", "backend", "batch", "worker", "supervisor", "multiprocessing"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Libraries :: Application Frameworks",
+    "Topic :: System :: Distributed Computing",
+]
+
+# 코어가 실제로 쓰는 것만. 프로젝트 고유 의존성은 여기 넣지 마세요.
+dependencies = [
+    "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+# HTTP 클라이언트
+http = ["requests>=2.31"]
+# PostgreSQL 클라이언트
+db = ["psycopg2-binary>=2.9"]
+# service 모드 (ASGI 서버)
+serve = ["uvicorn>=0.27"]
+# ps 출력에 워커 이름 표시
+proctitle = ["setproctitle>=1.3"]
+# parallel 패키지는 표준 라이브러리만 씁니다 (추가 의존성 없음)
+parallel = []
+
+dev = [
+    "pytest>=7.4",
+    "pytest-timeout>=2.2",
+    "ruff>=0.4",
+    "mypy>=1.8",
+]
+
+all = [
+    "base-project-python[http,db,serve,proctitle]",
+]
+
+[project.scripts]
+# pip install -e . 후 어디서나 실행 가능
+base-project = "src.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["src*"]
+
+# ──────────────────────────────────────────────────────────────────────────
+# pytest
+# ──────────────────────────────────────────────────────────────────────────
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+markers = [
+    "slow: 실행에 시간이 걸리는 테스트 (멀티프로세스 등)",
+]
+# 테스트가 매달리면 CI 가 통째로 멈춘다. 개별 상한을 둔다.
+timeout = 180
+filterwarnings = [
+    "error::DeprecationWarning:src.*",
+]
+
+# ──────────────────────────────────────────────────────────────────────────
+# ruff (린트 + 포맷)
+# ──────────────────────────────────────────────────────────────────────────
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+exclude = [".git", "__pycache__", "build", "dist", "graphify-out"]
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle
+    "F",    # pyflakes
+    "I",    # isort
+    "B",    # flake8-bugbear
+    "UP",   # pyupgrade
+    "SIM",  # flake8-simplify
+    "C4",   # comprehensions
+]
+ignore = [
+    "E501",   # 줄 길이는 formatter 에 맡긴다
+    "B008",   # 기본 인자에서의 함수 호출 (의도적으로 쓰는 곳이 있다)
+    "SIM105", # contextlib.suppress — 명시적 try/except 가 더 읽기 쉬운 곳이 있다
+]
+
+[tool.ruff.lint.per-file-ignores]
+# 테스트는 의도적으로 이상한 값을 만든다
+"tests/*" = ["B011", "B017", "SIM117"]
+# 실행 모드·병렬 모듈은 import 부수효과로 등록된다
+"src/modes/__init__.py" = ["F401"]
+"src/parallel/__init__.py" = ["F401"]
+# BaseTask 의 빈 메서드는 **선택적 오버라이드 지점**이다.
+# @abstractmethod 를 붙이면 모든 태스크가 구현을 강제당한다 —
+# setup/teardown/on_error 는 필요한 태스크만 구현하는 것이 설계 의도다.
+"src/tasks/base_task.py" = ["B027"]
+"src/tasks/batch_task.py" = ["B027"]
+"src/tasks/consumer_task.py" = ["B027"]
+"src/tasks/parallel_batch_task.py" = ["B027"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["src", "tests"]
+
+# ──────────────────────────────────────────────────────────────────────────
+# mypy — 코어에만 엄격하게
+# ──────────────────────────────────────────────────────────────────────────
+[tool.mypy]
+python_version = "3.10"
+warn_unused_configs = true
+ignore_missing_imports = true
+follow_imports = "silent"
+
+[[tool.mypy.overrides]]
+module = "src.core.*"
+disallow_untyped_defs = true
+warn_return_any = true
+
+[[tool.mypy.overrides]]
+module = ["tests.*"]
+ignore_errors = true
