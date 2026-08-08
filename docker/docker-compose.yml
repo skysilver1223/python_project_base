@@ -1,0 +1,133 @@
+# ==============================================================================
+# 로컬·운영 실행용 compose
+# ==============================================================================
+#   docker compose -f docker/docker-compose.yml up -d app
+#   docker compose -f docker/docker-compose.yml logs -f app
+#   docker compose -f docker/docker-compose.yml down
+#
+#   # 1회 실행 (cron 배치)
+#   docker compose -f docker/docker-compose.yml run --rm batch
+#
+# compose 프로젝트명을 고정합니다. 지정하지 않으면 상위 디렉토리명('docker')이
+# 쓰여 여러 프로젝트가 같은 이름으로 묶이고, 최악의 경우 --remove-orphans 가
+# 다른 프로젝트의 컨테이너를 지웁니다.
+name: base-project
+
+# ------------------------------------------------------------------------------
+# 공통 설정 (YAML 앵커)
+# ------------------------------------------------------------------------------
+x-common: &common
+  build:
+    context: ..                       # 빌드 컨텍스트는 프로젝트 루트
+    dockerfile: docker/Dockerfile
+    args:
+      EXTRAS: "${EXTRAS:-}"           # 예: EXTRAS=http,db docker compose build
+  image: ${IMAGE_NAME:-base-project}:${IMAGE_TAG:-latest}
+
+  # PID 1 문제 — 이 프레임워크는 워커를 fork 하므로 좀비를 거둘 init 이 필요합니다.
+  # 이미지에 tini 가 있지만, compose 쪽에서도 켜 두면 이중으로 안전합니다.
+  init: true
+
+  environment:
+    - APP_ENV=docker                  # config.docker.yaml 을 병합
+    - TZ=${TZ:-Asia/Seoul}
+    # 설정을 파일 수정 없이 덮어쓸 수 있습니다 (12-factor).
+    #   APP__LOGGING__LEVEL=DEBUG
+    #   APP__RUNTIME__STALE_AFTER_SEC=300
+    #   APP__PARALLEL__WORKERS=4
+
+  volumes:
+    # ★ 상태를 볼륨에 둡니다. 안 하면 컨테이너를 지울 때
+    #   체크포인트·실패원장·쿼터가 함께 사라져 처음부터 다시 처리합니다.
+    - app-data:/data
+
+  # 시크릿은 이미지에 굽지 않습니다. 아래 중 하나로 주입하세요.
+  #   1) 파일 마운트:  - ../secrets:/project/secrets:ro
+  #   2) 환경변수:     environment: [GEMINI_API_KEYS=...]
+  #   3) docker secret / 외부 시크릿 매니저
+  # env_file:
+  #   - ../.env
+
+  logging:
+    driver: json-file
+    options:
+      max-size: "20m"                 # 컨테이너 로그가 디스크를 채우지 않게
+      max-file: "5"
+
+services:
+  # ----------------------------------------------------------------------------
+  # 상주 실행 (daemon / schedule / consumer / service)
+  # ----------------------------------------------------------------------------
+  app:
+    <<: *common
+    container_name: ${CONTAINER_NAME:-base-project-app}
+    command: ["run"]
+
+    # ★ 반드시 runtime.shutdown_grace_sec 보다 크게.
+    #   기본 10초로 두면 graceful shutdown 이 끝나기 전에 SIGKILL 되어
+    #   쓰기 도중이던 상태가 파손됩니다.
+    stop_grace_period: 40s
+
+    # 종료 코드 규약과 맞춥니다.
+    #   0 정상 종료 → 재시작 안 함
+    #   2 설정 오류 → 재시작해도 같으므로 무한 루프에 빠지지 않게 확인 필요
+    restart: on-failure:5
+
+    healthcheck:
+      test: ["CMD", "python", "-m", "src.cli", "health", "--allow-degraded", "--quiet"]
+      interval: 30s
+      timeout: 10s
+      start_period: 40s
+      retries: 3
+
+    # 자원 상한. 병렬 워커를 쓴다면 parallel.per_worker_mem_gb 와 맞추세요.
+    deploy:
+      resources:
+        limits:
+          cpus: "${CPU_LIMIT:-2.0}"
+          memory: ${MEM_LIMIT:-2g}
+
+  # ----------------------------------------------------------------------------
+  # 1회 실행 (cron 배치 · ETL)
+  # ----------------------------------------------------------------------------
+  # 종료 코드가 그대로 나오므로 cron·CI 가 실패를 감지할 수 있습니다.
+  #   0 정상 / 1 실행 오류 / 2 설정 오류 / 3 부분 실패
+  #
+  #   docker compose run --rm batch once --task collector
+  #   echo $?
+  batch:
+    <<: *common
+    container_name: ${CONTAINER_NAME:-base-project}-batch
+    command: ["once"]
+    restart: "no"
+    stop_grace_period: 40s
+    profiles: ["batch"]               # 기본 up 대상에서 제외
+
+  # ----------------------------------------------------------------------------
+  # HTTP 서비스 (extras: serve 필요)
+  # ----------------------------------------------------------------------------
+  # EXTRAS=serve docker compose --profile serve up -d api
+  api:
+    <<: *common
+    container_name: ${CONTAINER_NAME:-base-project}-api
+    command: ["run", "--mode", "service"]
+    restart: unless-stopped
+    stop_grace_period: 40s
+    ports:
+      - "${API_PORT:-8080}:8080"
+    profiles: ["serve"]
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=5).status==200 else 1)"]
+      interval: 30s
+      timeout: 10s
+      start_period: 20s
+      retries: 3
+
+volumes:
+  # 상태·로그·PID. 이름 있는 볼륨이라 컨테이너를 지워도 남습니다.
+  # 호스트 경로에 두려면:
+  #   app-data:
+  #     driver: local
+  #     driver_opts: {type: none, o: bind, device: /mnt/data/base-project}
+  app-data:
